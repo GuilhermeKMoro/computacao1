@@ -1,0 +1,143 @@
+//Exercício 1
+
+#include<stdio.h>
+
+void dec_inc(int* a, int*b)
+{
+    *a = *a -1;
+    *b = *b +1;
+}
+
+int main()
+{
+
+    int x, y;
+
+    printf("Digite um valor: ");
+    scanf("%d", &x);
+    printf("Digite outro valor: ");
+    scanf("%d", &y);
+
+    dec_inc(&x, &y);
+
+    printf("Os valores agora são %d e %d!", x, y);
+
+    return 0;
+}
+
+//Exercício 2
+#include <stdio.h>
+#include <math.h>
+
+int calcula_raizes(float a,float b, float c, float *x1, float*x2)
+{
+    float delta;
+    delta = b*b - 4*a*c;
+    if (delta<0){
+        return 0;
+    }
+    else if ( delta == 0){
+        *x1 = -b/(2*a);
+        *x2 = *x1;
+        return 1;
+    }
+    else {
+        *x1 = (-b + sqrt(delta))/(2*a);
+        *x2 = (-b - sqrt(delta))/(2*a);
+        return 2;
+    }
+}
+int main()
+{
+    float a, b, c, x1, x2;
+    int resultado;
+    printf("Digite os valores de a, b e c: ");
+    scanf("%f, %f, %f", &a, &b, &c);
+    resultado = calcula_raizes(a, b, c, &x1, &x2);
+    if (resultado == 0) {
+        printf("Não existem raizes reais.\n");
+    }
+    else if (resultado == 1) {
+        printf("Raiz única: %f\n", x1);
+    }
+    else { 
+        printf("Duas raizes: %f e %f\n", x1, x2);
+         }
+    return 0;
+}
+
+
+//Exercício 3
+
+#include<stdio.h>
+
+void converteHora(int total_segundos, int *hora, int *min, int *seg)
+{
+    *hora = total_segundos/3600;
+    *min = (total_segundos%3600)/60;
+    *seg = total_segundos % 60 ;
+}
+
+int main()
+{
+    int total_segundos;
+    int hora, min, seg;
+    
+    printf("Digite a quantidade total de segundos: ");
+    scanf("%d", &total_segundos );
+    
+    converteHora(total_segundos, &hora, &min, &seg);
+    
+    printf("%d:%d:%d\n", hora, min, seg);
+    
+    return 0;
+
+}
+
+
+// Exercício 4
+
+#include<stdio.h>
+
+void removeExtremos(int *n, int *pri, int *ult)
+{
+int tn,pot;
+
+*ult = *n % 10;
+pot=1;
+tn = *n;
+
+while(tn >= 10){
+tn = tn/10;
+pot *= 10;
+}
+
+*pri = *n / pot;
+*n = *n % pot;
+*n = *n / 10;
+}
+
+int main()
+{
+    int n, pri, ult;
+    int palindromo = 1;
+    
+    printf("Digite um número inteiro positivo: ");
+    scanf("%d", &n);
+    
+    while (n >= 10) {
+        removeExtremos(&n, &pri, &ult);
+        
+        if(pri != ult) {
+            palindromo = 0;
+            break;
+        }
+    }
+    if (palindromo == 1) {
+        printf("O número é palindromo.\n");
+    } else {
+        printf("O número não é palindromo.\n");
+    }
+    return 0;
+}
+  
