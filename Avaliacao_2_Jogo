@@ -1,0 +1,482 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <ctype.h>
+
+#define TOTAL_CARTAS 52
+#define TEMPO_MEMORIZACAO 20
+#define SIMULACOES 250
+#define ARQUIVO_JOGADAS "arquivo.txt"
+
+typedef struct {
+	int valor, naipe;
+} Carta;
+typedef struct {
+	int categoria, desempate[5];
+} Mao;
+
+const char *NOMES_NAIPE[] = {"Copas","Ouros","Paus","Espadas"};
+const char *NOMES_VALOR[] = {"","","2","3","4","5","6","7","8","9","10","Valete","Dama","Rei","As"};
+const char *NOMES_MAO[] = {"Carta alta","Um par","Dois pares","Trinca","Sequencia","Flush","Full house","Quadra","Straight flush","Royal flush"};
+
+void limparTela(void) {
+#ifdef _WIN32
+	system("cls");
+#else
+	printf("\033[2J\033[H");
+#endif
+}
+
+void limparBuffer(void) {
+	int c;
+	while ((c=getchar())!='\n' && c!=EOF);
+}
+
+void pausar(void) {
+	printf("\nPressione ENTER para continuar...");
+	getchar();
+}
+
+int criarArquivo(void) {
+	FILE *f=fopen(ARQUIVO_JOGADAS,"a");
+	if(!f) {
+		printf("\nErro ao criar/abrir arquivo.txt.\n");
+		return 0;
+	}
+	fclose(f);
+	return 1;
+}
+
+void criarBaralho(Carta b[52]) {
+	int k=0;
+	for(int n=0; n<4; n++)
+		for(int v=2; v<=14; v++)
+			b[k++]=(Carta) {
+			v,n
+		};
+}
+
+void embaralhar(Carta *v,int n) {
+	for(int i=n-1; i>0; i--) {
+		int j=rand()%(i+1);
+		Carta t=v[i];
+		v[i]=v[j];
+		v[j]=t;
+	}
+}
+
+void mostrarCarta(Carta c) {
+	printf("%s de %s",NOMES_VALOR[c.valor],NOMES_NAIPE[c.naipe]);
+}
+
+void mostrarGrade(Carta g[4][4],int revelar) {
+	printf("\n             GRADE DE CARTAS\n\n");
+	for(int i=0; i<4; i++) {
+		for(int j=0; j<4; j++) {
+			int p=i*4+j;
+			if(revelar) {
+				printf("%c: ",'A'+p);
+				mostrarCarta(g[i][j]);
+				printf("\t");
+			} else printf("   [%c]\t\t",'A'+p);
+		}
+		printf("\n\n");
+	}
+}
+
+void mostrarComunitarias(Carta c[3]) {
+	printf("\nCARTAS COMUNITARIAS:\n");
+	for(int i=0; i<3; i++) {
+		printf("  ");
+		mostrarCarta(c[i]);
+		printf("\n");
+	}
+}
+
+void contagemRegressiva(void) {
+	time_t inicio=time(NULL);
+	int ultimo=-1;
+	while(1) {
+		int r=TEMPO_MEMORIZACAO-(int)difftime(time(NULL),inicio);
+		if(r<=0) break;
+		if(r!=ultimo) {
+			printf("\rTempo para memorizar: %2d segundos ",r);
+			fflush(stdout);
+			ultimo=r;
+		}
+	}
+	printf("\rTempo encerrado!                              \n");
+}
+
+int indiceDaLetra(char c) {
+	c=(char)toupper((unsigned char)c);
+	return c>='A' && c<='P' ? c-'A' : -1;
+}
+
+void lerDuasPosicoes(const char *nome,int *a,int *b) {
+	char linha[100],x,y;
+	while(1) {
+		printf("%s, escolha duas letras diferentes (ex.: A P): ",nome);
+		if(fgets(linha,sizeof(linha),stdin) &&
+		        sscanf(linha," %c %c",&x,&y)==2) {
+			*a=indiceDaLetra(x);
+			*b=indiceDaLetra(y);
+			if(*a>=0 && *b>=0 && *a!=*b) return;
+		}
+		printf("Escolha invalida. Use duas letras distintas de A ate P.\n");
+	}
+}
+
+int compararCarta(const void *a,const void *b) {
+	return ((Carta*)b)->valor-((Carta*)a)->valor;
+}
+
+Mao avaliarMao(Carta c[5]) {
+	Mao m;
+	int cont[15]= {0},val[5],flush=1,seq=0,topo=0;
+	int gv[5],gq[5],ng=0;
+
+	for(int i=0; i<5; i++) {
+		cont[c[i].valor]++;
+		if(i && c[i].naipe!=c[0].naipe) flush=0;
+	}
+
+	for(int v=2; v<=14; v++) if(cont[v]) {
+			gv[ng]=v;
+			gq[ng++]=cont[v];
+		}
+
+	for(int i=0; i<ng; i++)
+		for(int j=i+1; j<ng; j++)
+			if(gq[j]>gq[i] || (gq[j]==gq[i] && gv[j]>gv[i])) {
+				int t=gq[i];
+				gq[i]=gq[j];
+				gq[j]=t;
+				t=gv[i];
+				gv[i]=gv[j];
+				gv[j]=t;
+			}
+
+	qsort(c,5,sizeof(Carta),compararCarta);
+	for(int i=0; i<5; i++) val[i]=c[i].valor;
+
+	if(ng==5) {
+		if(val[0]-val[4]==4) seq=1,topo=val[0];
+		else if(val[0]==14 && val[1]==5 && val[4]==2) seq=1,topo=5;
+	}
+
+	memset(m.desempate,0,sizeof(m.desempate));
+
+	if(flush && seq && topo==14) m.categoria=9,m.desempate[0]=14;
+	else if(flush && seq) m.categoria=8,m.desempate[0]=topo;
+	else if(gq[0]==4) m.categoria=7,m.desempate[0]=gv[0],m.desempate[1]=gv[1];
+	else if(gq[0]==3 && gq[1]==2) m.categoria=6,m.desempate[0]=gv[0],m.desempate[1]=gv[1];
+	else if(flush) m.categoria=5,memcpy(m.desempate,val,sizeof(val));
+	else if(seq) m.categoria=4,m.desempate[0]=topo;
+	else if(gq[0]==3) {
+		m.categoria=3;
+		m.desempate[0]=gv[0];
+		for(int i=1; i<ng; i++) m.desempate[i]=gv[i];
+	}
+	else if(gq[0]==2 && gq[1]==2) {
+		m.categoria=2;
+		for(int i=0; i<3; i++) m.desempate[i]=gv[i];
+	}
+	else if(gq[0]==2) {
+		m.categoria=1;
+		m.desempate[0]=gv[0];
+		for(int i=1; i<ng; i++) m.desempate[i]=gv[i];
+	}
+	else m.categoria=0,memcpy(m.desempate,val,sizeof(val));
+
+	return m;
+}
+
+int compararMaos(Mao a,Mao b) {
+	if(a.categoria!=b.categoria) return a.categoria>b.categoria?1:-1;
+	for(int i=0; i<5; i++)
+		if(a.desempate[i]!=b.desempate[i])
+			return a.desempate[i]>b.desempate[i]?1:-1;
+	return 0;
+}
+
+Mao avaliarCopia(Carta c[5]) {
+	Carta copia[5];
+	memcpy(copia,c,sizeof(copia));
+	return avaliarMao(copia);
+}
+
+void mostrarMao(const char *nome,Carta c[5],Mao m) {
+	printf("\n%s:\n  ",nome);
+	for(int i=0; i<5; i++) {
+		mostrarCarta(c[i]);
+		if(i<4) printf(" | ");
+	}
+	printf("\n  Combinacao: %s\n",NOMES_MAO[m.categoria]);
+}
+
+void gravarCarta(FILE *f,Carta c) {
+	fprintf(f,"%s de %s",NOMES_VALOR[c.valor],NOMES_NAIPE[c.naipe]);
+}
+
+void gravarMesa(FILE *f,int rodada,Carta g[4][4],Carta c[3]) {
+	char data[32];
+	time_t agora=time(NULL);
+	strftime(data,sizeof(data),"%d/%m/%Y %H:%M:%S",localtime(&agora));
+	fprintf(f,"\n========== RODADA %d (%s) ==========\n\nGrade:\n",rodada,data);
+	for(int i=0; i<16; i++) {
+		fprintf(f,"  %c: ",'A'+i);
+		gravarCarta(f,g[i/4][i%4]);
+		fprintf(f,"\n");
+	}
+	fprintf(f,"\nCartas comunitarias:\n");
+	for(int i=0; i<3; i++) {
+		fprintf(f,"  ");
+		gravarCarta(f,c[i]);
+		fprintf(f,"\n");
+	}
+}
+
+void gravarJogada(FILE *f,const char *nome,int a,int b,Carta c[5],Mao m) {
+	fprintf(f,"\n%s escolheu %c e %c\n  Mao: ",nome,'A'+a,'A'+b);
+	for(int i=0; i<5; i++) {
+		gravarCarta(f,c[i]);
+		if(i<4) fprintf(f," | ");
+	}
+	fprintf(f,"\n  Combinacao: %s\n",NOMES_MAO[m.categoria]);
+}
+
+void gravarResultado(FILE *f,int v1,int v2,int vi,int p1,int p2,int pi) {
+	fprintf(f,"\nResultado: %s:",v1+v2+vi>1?"empate entre":"vencedor");
+	if(v1) fprintf(f," [Jogador 1]");
+	if(v2) fprintf(f," [Jogador 2]");
+	if(vi) fprintf(f," [Computador]");
+	fprintf(f,"\nPlacar: Jogador 1: %d | Jogador 2: %d | Computador: %d\n",p1,p2,pi);
+}
+
+int cartaIgual(Carta a,Carta b) {
+	return a.valor==b.valor && a.naipe==b.naipe;
+}
+
+void criarMemoriaIA(Carta g[4][4],Carta mem[16],int conhecida[16]) {
+	int ordem[16];
+	for(int i=0; i<16; i++) ordem[i]=i,conhecida[i]=0;
+	for(int i=15; i>0; i--) {
+		int j=rand()%(i+1),t=ordem[i];
+		ordem[i]=ordem[j];
+		ordem[j]=t;
+	}
+	for(int i=0; i<8; i++) {
+		int p=ordem[i];
+		mem[p]=g[p/4][p%4];
+		conhecida[p]=1;
+	}
+}
+
+long pontuarMao(Mao m) {
+	long p=(long)m.categoria*100000000L,peso=1000000L;
+	for(int i=0; i<5; i++,peso/=15) p+=(long)m.desempate[i]*peso;
+	return p;
+}
+
+void removerCarta(Carta *v,int *n,Carta c) {
+	for(int i=0; i<*n; i++) if(cartaIgual(v[i],c)) {
+			v[i]=v[--(*n)];
+			return;
+		}
+}
+
+void escolherIA(Carta mem[16],int conhecida[16],Carta comun[3],
+                Carta baralho[52],int *melhorA,int *melhorB) {
+	Carta base[52];
+	int nb=0;
+	for(int i=0; i<52; i++) base[nb++]=baralho[i];
+	for(int i=0; i<3; i++) removerCarta(base,&nb,comun[i]);
+	for(int i=0; i<16; i++) if(conhecida[i]) removerCarta(base,&nb,mem[i]);
+
+	long melhor=-1;
+	*melhorA=0;
+	*melhorB=1;
+
+	for(int a=0; a<16; a++) for(int b=a+1; b<16; b++) {
+			long long soma=0;
+			for(int s=0; s<SIMULACOES; s++) {
+				Carta disp[52],mao[5];
+				int n=nb,pos[2]= {a,b};
+				memcpy(disp,base,n*sizeof(Carta));
+
+				for(int k=0; k<2; k++) {
+					if(conhecida[pos[k]]) mao[k]=mem[pos[k]];
+					else if(n>0) {
+						int r=rand()%n;
+						mao[k]=disp[r];
+						disp[r]=disp[--n];
+					} else mao[k]=base[rand()%nb];
+				}
+
+				mao[2]=comun[0];
+				mao[3]=comun[1];
+				mao[4]=comun[2];
+				soma+=pontuarMao(avaliarCopia(mao));
+			}
+			long media=(long)(soma/SIMULACOES);
+			if(media>melhor) melhor=media,*melhorA=a,*melhorB=b;
+		}
+}
+
+void turnoJogador(const char *nome,const char *msg,Carta g[4][4],
+                  Carta c[3],int *a,int *b) {
+	limparTela();
+	printf("\n%s: sua vez. %s\n",nome,msg);
+	mostrarGrade(g,0);
+	mostrarComunitarias(c);
+	lerDuasPosicoes(nome,a,b);
+	limparTela();
+}
+
+void montarMao(Carta mao[5],Carta g[4][4],int a,int b,Carta c[3]) {
+	mao[0]=g[a/4][a%4];
+	mao[1]=g[b/4][b%4];
+	for(int i=0; i<3; i++) mao[i+2]=c[i];
+}
+
+void jogarRodada(int rodada,int *p1,int *p2,int *pi) {
+	Carta baralho[52],grade[4][4],comun[3],mem[16];
+	int conhecida[16]= {0},a1,b1,a2,b2,ai,bi,n=0;
+	Carta m1[5],m2[5],mi[5];
+
+	criarBaralho(baralho);
+	embaralhar(baralho,52);
+	for(int i=0; i<16; i++) grade[i/4][i%4]=baralho[n++];
+	for(int i=0; i<3; i++) comun[i]=baralho[n++];
+
+	printf("\n========== RODADA %d ==========\nMemorizem as cartas e suas posicoes!\n",rodada);
+	mostrarGrade(grade,1);
+	criarMemoriaIA(grade,mem,conhecida);
+	contagemRegressiva();
+
+	limparTela();
+	printf("O tempo acabou! As cartas foram escondidas.\n");
+	mostrarGrade(grade,0);
+	mostrarComunitarias(comun);
+
+	escolherIA(mem,conhecida,comun,baralho,&ai,&bi);
+	turnoJogador("Jogador 1","Os outros participantes nao devem olhar.",grade,comun,&a1,&b1);
+	turnoJogador("Jogador 2","Nao olhe a escolha anterior.",grade,comun,&a2,&b2);
+
+	montarMao(m1,grade,a1,b1,comun);
+	montarMao(m2,grade,a2,b2,comun);
+	montarMao(mi,grade,ai,bi,comun);
+
+	Mao v1=avaliarCopia(m1),v2=avaliarCopia(m2),vi=avaliarCopia(mi);
+
+	printf("\n========== REVELACAO ==========\n");
+	printf("Escolhas:\nJogador 1: %c e %c\nJogador 2: %c e %c\nComputador: %c e %c\n",
+	       'A'+a1,'A'+b1,'A'+a2,'A'+b2,'A'+ai,'A'+bi);
+	mostrarMao("JOGADOR 1",m1,v1);
+	mostrarMao("JOGADOR 2",m2,v2);
+	mostrarMao("COMPUTADOR",mi,vi);
+
+	int r12=compararMaos(v1,v2),r1i=compararMaos(v1,vi),r2i=compararMaos(v2,vi);
+	int vence1=r12>=0 && r1i>=0;
+	int vence2=r12<=0 && r2i>=0;
+	int venceIA=r1i<=0 && r2i<=0;
+	int total=vence1+vence2+venceIA;
+
+	printf("\n========== RESULTADO ==========\n");
+	if(total==3) printf("Empate triplo! Cada participante recebe 1 ponto.\n");
+	else if(total==2) printf("Empate entre: ");
+	else if(vence1) printf("Jogador 1 venceu a rodada!\n");
+	else if(vence2) printf("Jogador 2 venceu a rodada!\n");
+	else printf("O computador venceu a rodada!\n");
+
+	if(total>1) {
+		if(vence1) {
+			(*p1)++;
+			if(total==2) printf("Jogador 1 ");
+		}
+		if(vence2) {
+			(*p2)++;
+			if(total==2) printf("Jogador 2 ");
+		}
+		if(venceIA) {
+			(*pi)++;
+			if(total==2) printf("Computador ");
+		}
+		if(total==2) printf("- cada um recebe 1 ponto.\n");
+	} else if(vence1) (*p1)++;
+	else if(vence2) (*p2)++;
+	else (*pi)++;
+
+	printf("\nPLACAR GERAL\nJogador 1: %d | Jogador 2: %d | Computador: %d\n",*p1,*p2,*pi);
+
+	FILE *f=fopen(ARQUIVO_JOGADAS,"a");
+	if(!f) {
+		printf("\nERRO ao abrir arquivo.txt para salvar as jogadas.\n");
+		return;
+	}
+
+	gravarMesa(f,rodada,grade,comun);
+	gravarJogada(f,"Jogador 1",a1,b1,m1,v1);
+	gravarJogada(f,"Jogador 2",a2,b2,m2,v2);
+	gravarJogada(f,"Computador",ai,bi,mi,vi);
+	gravarResultado(f,vence1,vence2,venceIA,*p1,*p2,*pi);
+
+	if(fclose(f)!=0) printf("\nERRO ao fechar o arquivo de jogadas.\n");
+	else printf("\nJogadas salvas em %s!\n",ARQUIVO_JOGADAS);
+}
+
+void mostrarArquivo(void) {
+	FILE *f=fopen(ARQUIVO_JOGADAS,"r");
+	if(!f) {
+		printf("\nNenhum arquivo de jogadas encontrado.\n");
+		return;
+	}
+	int c;
+	while((c=fgetc(f))!=EOF) putchar(c);
+	fclose(f);
+}
+
+int main(void) {
+	int opcao,rodada=1,p1=0,p2=0,pi=0;
+	srand((unsigned int)time(NULL));
+
+	if(!criarArquivo()) {
+		printf("\nO programa continuara, mas nao sera possivel salvar o historico.\n");
+		pausar();
+	}
+
+	do {
+		limparTela();
+		printf("=====================================\n          POKER DA MEMORIA\n=====================================\n");
+		printf("  1 - Iniciar / jogar proxima rodada\n  2 - Ver regras resumidas\n  3 - Ver jogadas salvas\n  0 - Sair\n");
+		printf("\nPlacar: Jogador 1 (%d) | Jogador 2 (%d) | Computador (%d)\n",p1,p2,pi);
+		printf("\nOpcao: ");
+
+		if(scanf("%d",&opcao)!=1) {
+			limparBuffer();
+			opcao=-1;
+		} else limparBuffer();
+
+		if(opcao==1) jogarRodada(rodada++,&p1,&p2,&pi),pausar();
+		else if(opcao==2) {
+			printf("Um baralho de 52 cartas e utilizado.\n");
+			printf("16 cartas sao organizadas em uma grade 4x4.\n");
+			printf("Os jogadores tem 20 segundos para memorizar.\n");
+			printf("Depois, escolhem duas posicoes de A ate P.\n");
+			printf("Tres cartas comunitarias completam cada mao.\n");
+			printf("A melhor combinacao de poker vence a rodada.\n");
+			printf("Empates concedem um ponto a cada vencedor.\n");
+			pausar();
+		}
+		else if(opcao==3) mostrarArquivo(),pausar();
+		else if(opcao!=0) {
+			printf("\nOpcao invalida.\n");
+			pausar();
+		}
+	} while(opcao!=0);
+
+	printf("\nObrigado por jogar POKER DA MEMORIA!\n");
+	return 0;
+}
